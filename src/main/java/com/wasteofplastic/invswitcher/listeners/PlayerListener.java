@@ -1,13 +1,18 @@
 package com.wasteofplastic.invswitcher.listeners;
 
+import java.util.HashSet;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -15,6 +20,7 @@ import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.entity.Player;
 
 import com.wasteofplastic.invswitcher.InvSwitcher;
+import com.wasteofplastic.invswitcher.Store;
 
 import world.bentobox.bentobox.api.events.island.IslandEnterEvent;
 import world.bentobox.bentobox.api.events.player.PlayerBaseEvent;
@@ -36,6 +42,13 @@ import world.bentobox.bentobox.util.Util;
 public class PlayerListener implements Listener {
 
     private final InvSwitcher addon;
+    /**
+     * Players whose open container is being closed by InvSwitcher as part of a store/load
+     * switch. Ender Chest close-syncs are suppressed for them, because during a world change
+     * {@code player.getWorld()} already returns the destination world, so a sync would write the
+     * old world's Ender Chest into the new world's slot. The caller saves the Ender Chest itself.
+     */
+    private final Set<UUID> switching = new HashSet<>();
 
     /**
      * @param addon - Add-on
@@ -63,18 +76,19 @@ public class PlayerListener implements Listener {
         if (Util.sameWorld(to, from) || (!addon.getWorlds().contains(from) && !addon.getWorlds().contains(to))) {
             return;
         }
+        closeOpenContainer(event.getPlayer());
         addon.getStore().storeInventory(event.getPlayer(), from);
         addon.getStore().getInventory(event.getPlayer(), to);
     }
 
     /**
-     * Handles inventory switching when a player enters an island they own.
-     * Only triggers when per-island switching is enabled and the player owns multiple islands.
+     * Handles inventory switching when a player enters an island they own or are a team member of.
+     * Only triggers when per-island switching is enabled and the player belongs to multiple islands.
      * @param event - event
      */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onIslandEnter(IslandEnterEvent event) {
-        if (!addon.getSettings().isIslandsActive()) {
+        if (!addon.getSettings(event.getIsland().getWorld()).isIslandsActive()) {
             return;
         }
 
@@ -90,12 +104,12 @@ public class PlayerListener implements Listener {
 
         Island island = event.getIsland();
 
-        // Only switch if the player owns the island they're entering
-        if (island.getOwner() == null || !island.getOwner().equals(player.getUniqueId())) {
+        // Only switch if the player is on the team of the island they're entering
+        if (!Store.isOnTeam(island, player.getUniqueId())) {
             return;
         }
 
-        // Only switch if player owns multiple islands (otherwise key is the same)
+        // Only switch if player belongs to multiple islands (otherwise key is the same)
         World overworld = Util.getWorld(world);
         int count = addon.getIslands().getNumberOfConcurrentIslands(
                 player.getUniqueId(), Objects.requireNonNull(overworld));
@@ -126,7 +140,8 @@ public class PlayerListener implements Listener {
             }
         }
 
-        // Switch: store old, load new
+        // Switch: close any open container first to prevent cursor/container desync, then store old and load new
+        closeOpenContainer(player);
         addon.getStore().storeInventory(player, world);
         addon.getStore().getInventory(player, world, island);
     }
@@ -149,7 +164,7 @@ public class PlayerListener implements Listener {
      */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPlayerRespawn(PlayerRespawnEvent event) {
-        if (!addon.getSettings().isIslandsActive()) {
+        if (!addon.getSettings(event.getRespawnLocation().getWorld()).isIslandsActive()) {
             return;
         }
 
@@ -184,10 +199,57 @@ public class PlayerListener implements Listener {
      */
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled=true)
     public void onPlayerQuit(final PlayerQuitEvent event) {
+        closeOpenContainer(event.getPlayer());
         if (addon.getWorlds().contains(event.getPlayer().getWorld())) {
             addon.getStore().storeAndSave(event.getPlayer(), event.getPlayer().getWorld(), false);
         }
         addon.getStore().removeFromCache(event.getPlayer());
+    }
+
+    /**
+     * Persists Ender Chest changes immediately upon closing an Ender Chest view so stored
+     * snapshots stay synchronized with live Ender Chest state.
+     * @param event - inventory close event
+     */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onEnderChestClose(final InventoryCloseEvent event) {
+        if (!addon.getSettings(event.getPlayer().getWorld()).isEnderChest()) {
+            return;
+        }
+        if (event.getInventory().getType() != InventoryType.ENDER_CHEST) {
+            return;
+        }
+        if (!(event.getPlayer() instanceof Player player)) {
+            return;
+        }
+        if (switching.contains(player.getUniqueId())) {
+            return; // closed by closeOpenContainer; the caller stores the Ender Chest
+        }
+        if (addon.getWorlds().contains(player.getWorld())) {
+            addon.getStore().syncEnderChest(player, player.getWorld());
+        }
+    }
+
+    /**
+     * Closes any non-personal container view currently open for the player so cursor items and
+     * open container state are settled before inventories are saved or swapped.
+     * @param player - player
+     */
+    private void closeOpenContainer(Player player) {
+        if (player == null || player.getOpenInventory() == null
+                || player.getOpenInventory().getTopInventory() == null) {
+            return;
+        }
+        InventoryType topType = player.getOpenInventory().getTopInventory().getType();
+        if (topType != InventoryType.CRAFTING && topType != InventoryType.CREATIVE) {
+            UUID uuid = player.getUniqueId();
+            switching.add(uuid);
+            try {
+                player.closeInventory();
+            } finally {
+                switching.remove(uuid);
+            }
+        }
     }
 
     /**
@@ -198,7 +260,7 @@ public class PlayerListener implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPlayerResetInventory(PlayerResetInventoryEvent event) {
         // If we are not switching inventories, let BentoBox perform its own reset.
-        if (!addon.getSettings().isInventory()) return;
+        if (!addon.getSettings(event.getWorld()).isInventory()) return;
         if (!shouldInterceptPlayerReset(event)) return;
         event.setCancelled(true);
         Player player = Bukkit.getPlayer(event.getPlayerUUID());
@@ -215,7 +277,7 @@ public class PlayerListener implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPlayerResetEnderChest(PlayerResetEnderChestEvent event) {
         // If we are not switching ender chests, let BentoBox perform its own reset.
-        if (!addon.getSettings().isEnderChest()) return;
+        if (!addon.getSettings(event.getWorld()).isEnderChest()) return;
         if (!shouldInterceptPlayerReset(event)) return;
         event.setCancelled(true);
         Player player = Bukkit.getPlayer(event.getPlayerUUID());
@@ -232,7 +294,7 @@ public class PlayerListener implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPlayerResetExp(PlayerResetExpEvent event) {
         // If we are not switching experience, let BentoBox perform its own reset.
-        if (!addon.getSettings().isExperience()) return;
+        if (!addon.getSettings(event.getWorld()).isExperience()) return;
         if (!shouldInterceptPlayerReset(event)) return;
         event.setCancelled(true);
         Player player = Bukkit.getPlayer(event.getPlayerUUID());
@@ -250,7 +312,7 @@ public class PlayerListener implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPlayerResetHealth(PlayerResetHealthEvent event) {
         // If we are not switching health, let BentoBox perform its own reset.
-        if (!addon.getSettings().isHealth()) return;
+        if (!addon.getSettings(event.getWorld()).isHealth()) return;
         if (!shouldInterceptPlayerReset(event)) return;
         event.setCancelled(true);
         Player player = Bukkit.getPlayer(event.getPlayerUUID());
@@ -267,7 +329,7 @@ public class PlayerListener implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPlayerResetHunger(PlayerResetHungerEvent event) {
         // If we are not switching food, let BentoBox perform its own reset.
-        if (!addon.getSettings().isFood()) return;
+        if (!addon.getSettings(event.getWorld()).isFood()) return;
         if (!shouldInterceptPlayerReset(event)) return;
         event.setCancelled(true);
         Player player = Bukkit.getPlayer(event.getPlayerUUID());

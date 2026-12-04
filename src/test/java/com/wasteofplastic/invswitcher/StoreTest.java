@@ -1,5 +1,6 @@
 package com.wasteofplastic.invswitcher;
 
+import com.google.common.collect.ImmutableSet;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -97,9 +98,26 @@ class StoreTest {
 
     private MockedStatic<BentoBox> mockedBentoBox;
 
+    private org.bukkit.inventory.ItemFactory itemFactory;
+    @SuppressWarnings("deprecation")
+    private org.bukkit.UnsafeValues unsafe;
+
+    /**
+     * Item stacks ask Bukkit for their meta when they are saved, so the real item factory has
+     * to stay in place while Bukkit is mocked.
+     */
+    @SuppressWarnings("deprecation")
+    private void useRealItems(MockedStatic<Bukkit> mockedBukkit) {
+        mockedBukkit.when(Bukkit::getItemFactory).thenReturn(itemFactory);
+        mockedBukkit.when(Bukkit::getUnsafe).thenReturn(unsafe);
+    }
+
     @BeforeEach
     void setUp() {
         MockBukkit.mock();
+        // Kept so that item stacks can still be saved while Bukkit is mocked statically
+        itemFactory = Bukkit.getItemFactory();
+        unsafe = Bukkit.getUnsafe();
 
         // BentoBox
         BentoBox plugin = mock(BentoBox.class);
@@ -131,6 +149,7 @@ class StoreTest {
         // Settings
         sets = new Settings();
         when(addon.getSettings()).thenReturn(sets);
+        when(addon.getSettings(org.mockito.ArgumentMatchers.nullable(org.bukkit.World.class))).thenReturn(sets);
 
         // Addon
         when(addon.getLogger()).thenReturn(logger);
@@ -190,6 +209,7 @@ class StoreTest {
         sets.setStatistics(false);
         // Mock the static method
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             // Run the code under test
             s.storeInventory(player, world);
         }
@@ -222,6 +242,7 @@ class StoreTest {
         // Simulate the player's state being captured mid-death with 0 health
         when(player.getHealth()).thenReturn(0D);
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             s.storeInventory(player, world);
         }
 
@@ -254,6 +275,7 @@ class StoreTest {
         when(player.getAdvancementProgress(advancement)).thenReturn(progress);
 
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             // Return a fresh iterator each time so both storeInventory and getInventory can iterate
             mockedBukkit.when(Bukkit::advancementIterator).thenAnswer(inv -> List.of(advancement).iterator());
 
@@ -298,6 +320,7 @@ class StoreTest {
         sets.setStatistics(false);
         // Mock the static method
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class)) {
+            useRealItems(mockedBukkit);
             // Run the code under test
             s.storeInventory(player, world);
 
@@ -340,6 +363,7 @@ class StoreTest {
         sets.setStatistics(false);
         // Mock the static method
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             // Run the code under test
             s.storeInventory(player, world);
 
@@ -368,6 +392,7 @@ class StoreTest {
     void testSaveOnlinePlayers() {
         // Mock the static method
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class)) {
+            useRealItems(mockedBukkit);
             // Run the code under test
             s.saveOnShutdown();
 
@@ -401,6 +426,7 @@ class StoreTest {
         sets.setIslandsActive(true);
         Island island = mock(Island.class);
         when(island.getOwner()).thenReturn(playerUUID);
+        when(island.getMemberSet()).thenReturn(ImmutableSet.of(playerUUID));
         when(island.getUniqueId()).thenReturn("island-123");
         Location loc = mock(Location.class);
         when(player.getLocation()).thenReturn(loc);
@@ -416,11 +442,34 @@ class StoreTest {
     }
 
     @Test
+    void testGetStorageKeyMultipleIslandsOnTeamIsland() {
+        // The player is a team member, not the owner. They still get the island's key.
+        sets.setIslandsActive(true);
+        Island island = mock(Island.class);
+        UUID owner = UUID.randomUUID();
+        when(island.getOwner()).thenReturn(owner);
+        when(island.getMemberSet()).thenReturn(ImmutableSet.of(owner, playerUUID));
+        when(island.getUniqueId()).thenReturn("team-island");
+        Location loc = mock(Location.class);
+        when(player.getLocation()).thenReturn(loc);
+
+        try (MockedStatic<Util> utilities = Mockito.mockStatic(Util.class)) {
+            utilities.when(() -> Util.getWorld(world)).thenReturn(world);
+            when(islandsManager.getNumberOfConcurrentIslands(playerUUID, world)).thenReturn(2);
+            when(islandsManager.getIslandAt(loc)).thenReturn(Optional.of(island));
+
+            assertEquals("world/team-island", s.getStorageKey(player, world));
+            assertEquals("world/team-island", s.getStorageKeyForEvent(player, world, island));
+        }
+    }
+
+    @Test
     void testGetStorageKeyMultipleIslandsOnOtherPlayerIsland() {
         sets.setIslandsActive(true);
         Island island = mock(Island.class);
         UUID otherPlayer = UUID.randomUUID();
         when(island.getOwner()).thenReturn(otherPlayer);
+        when(island.getMemberSet()).thenReturn(ImmutableSet.of(otherPlayer));
         Location loc = mock(Location.class);
         when(player.getLocation()).thenReturn(loc);
 
@@ -440,6 +489,7 @@ class StoreTest {
         sets.setIslandsActive(true);
         Island island = mock(Island.class);
         when(island.getOwner()).thenReturn(playerUUID);
+        when(island.getMemberSet()).thenReturn(ImmutableSet.of(playerUUID));
         when(island.getUniqueId()).thenReturn("island-456");
 
         try (MockedStatic<Util> utilities = Mockito.mockStatic(Util.class)) {
@@ -512,10 +562,12 @@ class StoreTest {
 
         Island oldIsland = mock(Island.class);
         when(oldIsland.getOwner()).thenReturn(playerUUID);
+        when(oldIsland.getMemberSet()).thenReturn(ImmutableSet.of(playerUUID));
         when(oldIsland.getUniqueId()).thenReturn("island-primary");
 
         try (MockedStatic<Util> utilities = Mockito.mockStatic(Util.class);
              MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             utilities.when(() -> Util.getWorld(world)).thenReturn(world);
             when(islandsManager.getNumberOfConcurrentIslands(playerUUID, world)).thenReturn(1);
 
@@ -552,10 +604,12 @@ class StoreTest {
 
         Island primaryIsland = mock(Island.class);
         when(primaryIsland.getOwner()).thenReturn(playerUUID);
+        when(primaryIsland.getMemberSet()).thenReturn(ImmutableSet.of(playerUUID));
         when(primaryIsland.getUniqueId()).thenReturn("island-primary");
 
         Island newIsland = mock(Island.class);
         when(newIsland.getOwner()).thenReturn(playerUUID);
+        when(newIsland.getMemberSet()).thenReturn(ImmutableSet.of(playerUUID));
         when(newIsland.getUniqueId()).thenReturn("island-new");
 
         Location loc = mock(Location.class);
@@ -563,6 +617,7 @@ class StoreTest {
 
         try (MockedStatic<Util> utilities = Mockito.mockStatic(Util.class);
              MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             utilities.when(() -> Util.getWorld(world)).thenReturn(world);
             when(islandsManager.getNumberOfConcurrentIslands(playerUUID, world)).thenReturn(1);
 
@@ -627,6 +682,7 @@ class StoreTest {
         when(nonBBWorld.getName()).thenReturn("em_adventurers_guild");
 
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             // Step 1: Enter BentoBox world from non-BB world — saves "outside" inventory
             s.storeInventory(player, nonBBWorld);
             s.getInventory(player, world);
@@ -655,6 +711,7 @@ class StoreTest {
         bentoboxWorlds.add(overworld);
 
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             s.storeInventory(player, overworld);
             assertTrue(s.isWorldStored(player, overworld));
         }
@@ -686,6 +743,7 @@ class StoreTest {
         Island island = mock(Island.class);
         // First save something in the store
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             s.storeInventory(player, world);
             assertTrue(s.isWorldStored(player, world), "Inventory should be stored before clearing");
 
@@ -711,6 +769,7 @@ class StoreTest {
         sets.setAdvancements(false);
         Island island = mock(Island.class);
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             s.storeInventory(player, world);
             assertDoesNotThrow(() -> s.clearStoredEnderChestForWorld(player, world, island));
         }
@@ -726,6 +785,7 @@ class StoreTest {
         Island island = mock(Island.class);
         when(player.getTotalExperience()).thenReturn(500);
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             s.storeInventory(player, world);
             assertDoesNotThrow(() -> s.clearStoredExpForWorld(player, world, island));
         }
@@ -741,6 +801,7 @@ class StoreTest {
         sets.setMoney(true);
         Island island = mock(Island.class);
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             s.storeInventory(player, world);
             // Seed a balance for the world
             s.getStorageObject(playerUUID).setMoney("world", 500D);
@@ -768,6 +829,7 @@ class StoreTest {
         when(enabledPlugin.isEnabled()).thenReturn(true);
         when(addon.getPlugin()).thenReturn(enabledPlugin);
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             InventoryStorage obj = s.getStorageObject(playerUUID);
             obj.setMoney("world", 2000D);
             s.saveStorage(obj);
@@ -786,6 +848,7 @@ class StoreTest {
         sets.setMoney(false);
         Island island = mock(Island.class);
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             s.storeInventory(player, world);
             s.getStorageObject(playerUUID).setMoney("world", 500D);
             s.clearStoredMoneyForWorld(player, world, island);
@@ -804,6 +867,7 @@ class StoreTest {
         Island island = mock(Island.class);
         when(player.getHealth()).thenReturn(10.0);
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             s.storeInventory(player, world);
             assertDoesNotThrow(() -> s.clearStoredHealthForWorld(player, world, island));
         }
@@ -819,6 +883,7 @@ class StoreTest {
         Island island = mock(Island.class);
         when(player.getFoodLevel()).thenReturn(8);
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             s.storeInventory(player, world);
             assertDoesNotThrow(() -> s.clearStoredFoodForWorld(player, world, island));
         }
@@ -835,6 +900,7 @@ class StoreTest {
         sets.setAdvancements(false);
         Island island = mock(Island.class);
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             s.storeInventory(player, world);
             // With inventory disabled, nothing is stored in the inventory map
             assertFalse(s.isWorldStored(player, world));
@@ -880,6 +946,7 @@ class StoreTest {
         sets.setIslandsActive(true);
         Island island = mock(Island.class);
         when(island.getOwner()).thenReturn(playerUUID);
+        when(island.getMemberSet()).thenReturn(ImmutableSet.of(playerUUID));
         when(island.getUniqueId()).thenReturn("island-abc");
         try (MockedStatic<Util> mockedUtil = mockStatic(Util.class)) {
             mockedUtil.when(() -> Util.getWorld(world)).thenReturn(world);
@@ -899,6 +966,7 @@ class StoreTest {
         Island island = mock(Island.class);
         UUID otherOwner = UUID.randomUUID();
         when(island.getOwner()).thenReturn(otherOwner); // player is NOT the owner
+        when(island.getMemberSet()).thenReturn(ImmutableSet.of(otherOwner));
         try (MockedStatic<Util> mockedUtil = mockStatic(Util.class)) {
             mockedUtil.when(() -> Util.getWorld(world)).thenReturn(world);
             when(islandsManager.getNumberOfConcurrentIslands(playerUUID, world)).thenReturn(2);
@@ -935,6 +1003,7 @@ class StoreTest {
         Database<InventoryStorage> db = injectMockDatabase();
 
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             s.storeAndSave(player, world, true);
         }
 
@@ -953,6 +1022,7 @@ class StoreTest {
         Database<InventoryStorage> db = injectMockDatabase();
 
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             s.storeAndSave(player, world, true);
         }
 
@@ -970,10 +1040,48 @@ class StoreTest {
         Database<InventoryStorage> db = injectMockDatabase();
 
         try (MockedStatic<Bukkit> mockedBukkit = mockStatic(Bukkit.class, Mockito.RETURNS_MOCKS)) {
+            useRealItems(mockedBukkit);
             s.storeAndSave(player, world, false);
         }
 
         verify(db).saveObjectAsync(any(InventoryStorage.class));
+        verify(db, never()).saveObject(any(InventoryStorage.class));
+    }
+
+    // --- Ender Chest sync tests ---
+
+    @Test
+    void testSyncEnderChestPersistsClonedSnapshot() throws Exception {
+        sets.setEnderChest(true);
+        Database<InventoryStorage> db = injectMockDatabase();
+
+        ItemStack diamond = new ItemStack(Material.DIAMOND, 4);
+        ItemStack[] contents = { diamond, null };
+        org.bukkit.inventory.Inventory enderChest = mock(org.bukkit.inventory.Inventory.class);
+        when(enderChest.getContents()).thenReturn(contents);
+        when(player.getEnderChest()).thenReturn(enderChest);
+
+        s.syncEnderChest(player, world);
+
+        // Mutating the live ItemStack after sync must not mutate the stored snapshot
+        diamond.setAmount(1);
+
+        verify(db).saveObjectAsync(any(InventoryStorage.class));
+        List<ItemStack> stored = s.getStorageObject(playerUUID).getEnderChest("world");
+        assertEquals(2, stored.size());
+        assertEquals(Material.DIAMOND, stored.get(0).getType());
+        assertEquals(4, stored.get(0).getAmount());
+        assertNull(stored.get(1));
+    }
+
+    @Test
+    void testSyncEnderChestIgnoredWhenDisabled() throws Exception {
+        sets.setEnderChest(false);
+        Database<InventoryStorage> db = injectMockDatabase();
+
+        s.syncEnderChest(player, world);
+
+        verify(db, never()).saveObjectAsync(any(InventoryStorage.class));
         verify(db, never()).saveObject(any(InventoryStorage.class));
     }
 
