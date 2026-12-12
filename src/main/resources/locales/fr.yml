@@ -4,13 +4,13 @@
 invswitcher:
   commands:
     balance:
-      description: "affiche votre solde pour ce monde"
+      description: "affiche ton solde pour ce monde"
       balance: "&a Solde : &e[number]"
     pay:
       description: "payer un autre joueur"
       parameters: "<player> <amount>"
-      sent: "&a Vous avez payé [number] à [name]"
-      received: "&a Vous avez reçu [number] de [name]"
+      sent: "&a Tu as payé [number] à [name]"
+      received: "&a Tu as reçu [number] de [name]"
     admin:
       eco:
         description: "gérer l'argent des joueurs dans ce monde"
@@ -35,4 +35,4 @@ invswitcher:
     insufficient-funds: "&c Fonds insuffisants."
     not-a-number: "&c '[number]' n'est pas un nombre valide."
     must-be-positive: "&c Le montant doit être positif."
-    cannot-pay-self: "&c Vous ne pouvez pas vous payer vous-même."
+    cannot-pay-self: "&c Tu ne peux pas te payer toi-même."
