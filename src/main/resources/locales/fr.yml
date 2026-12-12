@@ -7,28 +7,28 @@ invswitcher:
       description: "affiche ton solde pour ce monde"
       balance: "&a Solde : &e[number]"
     pay:
-      description: "payer un autre joueur"
-      parameters: "<player> <amount>"
+      description: "paie un autre joueur"
+      parameters: "<joueur> <montant>"
       sent: "&a Tu as payé [number] à [name]"
       received: "&a Tu as reçu [number] de [name]"
     admin:
       eco:
-        description: "gérer l'argent des joueurs dans ce monde"
+        description: "gère l'argent des joueurs dans ce monde"
       give:
-        description: "donner de l'argent à un joueur"
-        parameters: "<player> <amount>"
+        description: "donne de l'argent à un joueur"
+        parameters: "<joueur> <montant>"
         success: "&a Argent donné à [name]. Nouveau solde : [number]"
       take:
-        description: "retirer de l'argent à un joueur"
-        parameters: "<player> <amount>"
+        description: "retire de l'argent à un joueur"
+        parameters: "<joueur> <montant>"
         success: "&a Argent retiré à [name]. Nouveau solde : [number]"
       set:
-        description: "définir le solde d'un joueur"
-        parameters: "<player> <amount>"
-        success: "&a Solde de [name] défini à [number]"
+        description: "définit le solde d'un joueur"
+        parameters: "<joueur> <montant>"
+        success: "&a Solde de [name] fixé à [number]"
       balance:
-        description: "afficher le solde d'un joueur"
-        parameters: "<player>"
+        description: "affiche le solde d'un joueur"
+        parameters: "<joueur>"
         balance: "&a Solde de [name] : &e[number]"
   errors:
     no-economy: "&c L'économie n'est pas disponible."
