@@ -26,7 +26,6 @@ import com.wasteofplastic.invswitcher.listeners.PlayerListener;
 import net.milkbowl.vault.economy.Economy;
 import world.bentobox.bentobox.api.addons.Addon;
 import world.bentobox.bentobox.api.configuration.Config;
-import world.bentobox.bentobox.database.DatabaseSetup.DatabaseType;
 import world.bentobox.bentobox.hooks.VaultHook;
 
 /**
@@ -107,12 +106,6 @@ public class InvSwitcher extends Addon {
 
     @Override
     public void onEnable() {
-        // Verify that we're not running on a YAML database
-        if (this.getPlugin().getSettings().getDatabaseType().equals(DatabaseType.YAML)) {
-            this.setState(State.DISABLED);
-            this.logError("This addon is incompatible with YAML database. Please use another type, like JSON.");
-            return;
-        }
         // Register the Vault economy provider as early as possible (here in onEnable, not in
         // allLoaded) so it is in place before economy-consuming plugins (e.g. QuickShop) resolve
         // and cache their provider. The store, worlds and delegate are resolved lazily by
