@@ -1,5 +1,6 @@
 package com.wasteofplastic.invswitcher.dataobjects;
 
+import com.wasteofplastic.invswitcher.Settings;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -393,12 +394,14 @@ class InventoryStorageTest {
     }
 
     /**
-     * clearWorldData must not throw when the money map is null.
+     * Moving data must not throw when the money map is null.
      */
     @Test
-    void testClearWorldDataWhenMoneyNull() {
+    void testMoveWorldDataToIslandWhenMoneyNull() {
         is.setMoney((Map<String, Double>) null);
-        is.clearWorldData("world");
+        Settings settings = new Settings();
+        settings.setIslandsMoney(true);
+        is.moveWorldDataToIsland("world", "world/island", settings);
         assertNull(is.getMoney("world"));
     }
 

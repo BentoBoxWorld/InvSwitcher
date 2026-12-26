@@ -37,6 +37,7 @@ public class InvEconomy implements Economy {
     private static final String NEGATIVE_DEPOSIT = "Cannot deposit a negative amount";
     private static final String NEGATIVE_WITHDRAW = "Cannot withdraw a negative amount";
     private static final String NEGATIVE_SET = "Cannot set a negative balance";
+    private static final String NOT_READY = "Economy is not ready";
     private static final String INSUFFICIENT_FUNDS = "Insufficient funds";
     // Debug message fragments, factored out to avoid duplicated string literals.
     private static final String DBG_KEY = " key=";
@@ -75,8 +76,8 @@ public class InvEconomy implements Economy {
     }
 
     /**
-     * The store, fetched lazily. May be null very early in startup (before allLoaded), but is
-     * always set long before any player can trade.
+     * The store, fetched lazily. It is null until allLoaded, and stays null if the addon did not
+     * hook into any worlds, so callers must check.
      */
     private Store store() {
         return addon.getStore();
@@ -223,23 +224,35 @@ public class InvEconomy implements Economy {
     }
 
     private double readSelf(OfflinePlayer player, String key) {
-        InventoryStorage s = store().getStorageObject(player.getUniqueId());
+        Store store = store();
+        if (store == null) {
+            return 0D;
+        }
+        InventoryStorage s = store.getStorageObject(player.getUniqueId());
         boolean existed = s.hasMoney(key);
         double balance = ensureBalance(player, s, key);
         if (!existed) {
-            store().saveStorage(s);
+            store.saveStorage(s);
         }
         return balance;
+    }
+
+    private static EconomyResponse notReady() {
+        return new EconomyResponse(0, 0, ResponseType.FAILURE, NOT_READY);
     }
 
     private EconomyResponse depositSelf(OfflinePlayer player, String key, double amount) {
         if (amount < 0) {
             return new EconomyResponse(0, readSelf(player, key), ResponseType.FAILURE, NEGATIVE_DEPOSIT);
         }
-        InventoryStorage s = store().getStorageObject(player.getUniqueId());
+        Store store = store();
+        if (store == null) {
+            return notReady();
+        }
+        InventoryStorage s = store.getStorageObject(player.getUniqueId());
         double newBalance = ensureBalance(player, s, key) + amount;
         s.setMoney(key, newBalance);
-        store().saveStorage(s);
+        store.saveStorage(s);
         return new EconomyResponse(amount, newBalance, ResponseType.SUCCESS, null);
     }
 
@@ -247,11 +260,15 @@ public class InvEconomy implements Economy {
         if (amount < 0) {
             return new EconomyResponse(0, readSelf(player, key), ResponseType.FAILURE, NEGATIVE_SET);
         }
-        InventoryStorage s = store().getStorageObject(player.getUniqueId());
+        Store store = store();
+        if (store == null) {
+            return notReady();
+        }
+        InventoryStorage s = store.getStorageObject(player.getUniqueId());
         // Mark imported so a later seed does not re-import on top of an explicitly set balance
         s.setImported(true);
         s.setMoney(key, amount);
-        store().saveStorage(s);
+        store.saveStorage(s);
         return new EconomyResponse(amount, amount, ResponseType.SUCCESS, null);
     }
 
@@ -259,14 +276,18 @@ public class InvEconomy implements Economy {
         if (amount < 0) {
             return new EconomyResponse(0, readSelf(player, key), ResponseType.FAILURE, NEGATIVE_WITHDRAW);
         }
-        InventoryStorage s = store().getStorageObject(player.getUniqueId());
+        Store store = store();
+        if (store == null) {
+            return notReady();
+        }
+        InventoryStorage s = store.getStorageObject(player.getUniqueId());
         double balance = ensureBalance(player, s, key);
         if (balance < amount) {
             return new EconomyResponse(0, balance, ResponseType.FAILURE, INSUFFICIENT_FUNDS);
         }
         double newBalance = balance - amount;
         s.setMoney(key, newBalance);
-        store().saveStorage(s);
+        store.saveStorage(s);
         return new EconomyResponse(amount, newBalance, ResponseType.SUCCESS, null);
     }
 
