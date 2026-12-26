@@ -401,7 +401,7 @@ class InventoryStorageTest {
         is.setMoney((Map<String, Double>) null);
         Settings settings = new Settings();
         settings.setIslandsMoney(true);
-        is.moveWorldDataToIsland("world", "world/island", settings);
+        is.moveIslandData("world", "world/island", settings);
         assertNull(is.getMoney("world"));
     }
 

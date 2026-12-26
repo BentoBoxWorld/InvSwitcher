@@ -103,17 +103,25 @@ public class PlayerListener implements Listener {
         }
 
         Island island = event.getIsland();
+        if (!Util.sameWorld(world, island.getWorld())) {
+            // This event comes before the teleport, so the player is still in another world.
+            // onWorldEnter does the switch when they arrive.
+            return;
+        }
 
         // Only switch if the player is on the team of the island they're entering
         if (!Store.isOnTeam(island, player.getUniqueId())) {
             return;
         }
 
-        // Only switch if player belongs to multiple islands (otherwise key is the same)
         World overworld = Util.getWorld(world);
         int count = addon.getIslands().getNumberOfConcurrentIslands(
                 player.getUniqueId(), Objects.requireNonNull(overworld));
         if (count <= 1) {
+            // The key is the same, unless they had several islands and this is the one that is left
+            if (addon.getStore().enterOnlyIsland(player, world, island)) {
+                switchToIsland(player, world, island);
+            }
             return;
         }
 
@@ -128,8 +136,14 @@ public class PlayerListener implements Listener {
         // single-island to multi-island mode. Upgrade the key so storeInventory saves to
         // the correct island-specific key instead of the world key.
         if (currentKeyValue != null && !currentKeyValue.contains("/")) {
+            Optional<Island> recorded = addon.getStore().getRecordedIsland(player, world);
             Island oldIsland = addon.getIslands().getIsland(overworld, player.getUniqueId());
-            if (oldIsland != null && !oldIsland.getUniqueId().equals(island.getUniqueId())) {
+            if (recorded.isPresent()) {
+                addon.getStore().upgradeWorldKeyToIsland(player, world, recorded.get());
+                if (recorded.get().getUniqueId().equals(island.getUniqueId())) {
+                    return; // They already have this island's inventory
+                }
+            } else if (oldIsland != null && !oldIsland.getUniqueId().equals(island.getUniqueId())) {
                 addon.getStore().upgradeWorldKeyToIsland(player, world, oldIsland);
             } else {
                 // Primary island is the one being entered; find another owned island
@@ -140,7 +154,11 @@ public class PlayerListener implements Listener {
             }
         }
 
-        // Switch: close any open container first to prevent cursor/container desync, then store old and load new
+        switchToIsland(player, world, island);
+    }
+
+    private void switchToIsland(Player player, World world, Island island) {
+        // Close any open container first to prevent cursor/container desync, then store old and load new
         closeOpenContainer(player);
         addon.getStore().storeInventory(player, world);
         addon.getStore().getInventory(player, world, island);

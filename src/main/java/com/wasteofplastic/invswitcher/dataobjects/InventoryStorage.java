@@ -570,42 +570,55 @@ public class InventoryStorage implements DataObject {
     }
 
     /**
-     * Moves data from a world key to an island key, but only for the options that are switched
-     * per-island. Everything else is read from the world key, so it has to stay there. Moving
-     * rather than copying means that other islands cannot claim a duplicate.
-     * @param worldKey world-only key
-     * @param islandKey island-specific key
+     * Moves data between a world key and an island key, in either direction, but only for the
+     * options that are switched per-island. Everything else is read from the world key, so it has
+     * to stay there. Moving rather than copying means that other islands cannot claim a duplicate.
+     * @param from key to move from
+     * @param to key to move to
      * @param settings settings that apply in the world
      */
-    public void moveWorldDataToIsland(String worldKey, String islandKey, Settings settings) {
+    public void moveIslandData(String from, String to, Settings settings) {
         if (settings.isIslandsInventory()) {
-            move(inventory, worldKey, islandKey);
+            move(inventory, from, to);
         }
         if (settings.isIslandsHealth()) {
-            move(health, worldKey, islandKey);
+            move(health, from, to);
         }
         if (settings.isIslandsFood()) {
-            move(food, worldKey, islandKey);
+            move(food, from, to);
         }
         if (settings.isIslandsExperience()) {
-            move(exp, worldKey, islandKey);
+            move(exp, from, to);
         }
         if (settings.isIslandsGamemode()) {
-            move(gameMode, worldKey, islandKey);
+            move(gameMode, from, to);
         }
         if (settings.isIslandsAdvancements()) {
-            move(advancements, worldKey, islandKey);
+            move(advancements, from, to);
         }
         if (settings.isIslandsEnderChest()) {
-            move(enderChest, worldKey, islandKey);
+            move(enderChest, from, to);
         }
         if (settings.isIslandsStatistics()) {
-            moveStats(worldKey, islandKey);
+            moveStats(from, to);
         }
-        // Never overwrite a balance the island already has
-        if (settings.isIslandsMoney() && !hasMoney(islandKey)) {
-            move(money, worldKey, islandKey);
+        // Never overwrite an existing balance
+        if (settings.isIslandsMoney() && !hasMoney(to)) {
+            move(money, from, to);
         }
+    }
+
+    /**
+     * Checks if there are any items stored under a key, in the inventory or the ender chest.
+     * @param key storage key
+     * @return true if there is at least one item
+     */
+    public boolean hasItems(String key) {
+        return hasItems(inventory, key) || hasItems(enderChest, key);
+    }
+
+    private static boolean hasItems(Map<String, List<ItemStack>> map, String key) {
+        return map != null && map.containsKey(key) && map.get(key).stream().anyMatch(i -> i != null && !i.isEmpty());
     }
 
     private void moveStats(String from, String to) {

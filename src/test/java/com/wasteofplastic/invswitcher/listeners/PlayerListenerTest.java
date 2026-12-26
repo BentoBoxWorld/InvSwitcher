@@ -103,6 +103,7 @@ class PlayerListenerTest {
             when(Util.sameWorld(any(), any())).thenReturn(true);
         }
         when(world.getName()).thenReturn("world");
+        when(island.getWorld()).thenReturn(world);
         // Player
         when(player.getWorld()).thenReturn(world);
         // Addon
@@ -253,6 +254,7 @@ class PlayerListenerTest {
              MockedStatic<Util> utilities = mockStatic(Util.class)) {
             mockedBukkit.when(() -> Bukkit.getPlayer(playerUUID)).thenReturn(player);
             utilities.when(() -> Util.getWorld(world)).thenReturn(world);
+            utilities.when(() -> Util.sameWorld(world, world)).thenReturn(true);
             when(islandsManager.getNumberOfConcurrentIslands(playerUUID, world)).thenReturn(1);
             pl.onIslandEnter(event);
         }
@@ -275,6 +277,7 @@ class PlayerListenerTest {
              MockedStatic<Util> utilities = mockStatic(Util.class)) {
             mockedBukkit.when(() -> Bukkit.getPlayer(playerUUID)).thenReturn(player);
             utilities.when(() -> Util.getWorld(world)).thenReturn(world);
+            utilities.when(() -> Util.sameWorld(world, world)).thenReturn(true);
             when(islandsManager.getNumberOfConcurrentIslands(playerUUID, world)).thenReturn(2);
             pl.onIslandEnter(event);
         }
@@ -297,6 +300,7 @@ class PlayerListenerTest {
              MockedStatic<Util> utilities = mockStatic(Util.class)) {
             mockedBukkit.when(() -> Bukkit.getPlayer(playerUUID)).thenReturn(player);
             utilities.when(() -> Util.getWorld(world)).thenReturn(world);
+            utilities.when(() -> Util.sameWorld(world, world)).thenReturn(true);
             when(islandsManager.getNumberOfConcurrentIslands(playerUUID, world)).thenReturn(2);
             pl.onIslandEnter(event);
         }
@@ -719,6 +723,7 @@ class PlayerListenerTest {
              MockedStatic<Util> utilities = mockStatic(Util.class)) {
             mockedBukkit.when(() -> Bukkit.getPlayer(playerUUID)).thenReturn(player);
             utilities.when(() -> Util.getWorld(world)).thenReturn(world);
+            utilities.when(() -> Util.sameWorld(world, world)).thenReturn(true);
             when(islandsManager.getNumberOfConcurrentIslands(playerUUID, world)).thenReturn(2);
             pl.onIslandEnter(event);
         }
