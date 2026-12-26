@@ -1185,4 +1185,86 @@ class StoreTest {
         assertEquals(900D, storage.getMoney("world/one"));
         assertEquals(250D, storage.getMoney("world"));
     }
+
+    // --- World data belongs to the island the player had, not the first one they enter ---
+
+    /** Only switch inventories, and set the islands the player has, oldest first. */
+    private void inventoryOnlyWithIslands(Island... islands) {
+        sets.setIslandsActive(true);
+        sets.setStatistics(false);
+        sets.setAdvancements(false);
+        sets.setEnderChest(false);
+        setIslands(islands);
+    }
+
+    private void setIslands(Island... islands) {
+        when(islandsManager.getIslands(world, playerUUID)).thenReturn(List.of(islands));
+        when(islandsManager.getNumberOfConcurrentIslands(playerUUID, world)).thenReturn(islands.length);
+    }
+
+    /** Asserts that the stored items were loaded on one island, and nothing on the other. */
+    private void assertItemsBelongTo(Island owner, Island other) {
+        s.getInventory(player, world, other);
+        verify(player.getInventory()).setContents(new ItemStack[0]);
+        s.getInventory(player, world, owner);
+        assertStoredItemsLoaded();
+        InventoryStorage storage = s.getStorageObject(playerUUID);
+        assertTrue(storage.isInventory("world/" + owner.getUniqueId()));
+        assertFalse(storage.isInventory("world/" + other.getUniqueId()));
+        assertFalse(storage.isInventory("world"));
+    }
+
+    @Test
+    void testNewIslandDoesNotGetFirstIslandsInventory() {
+        Island first = teamIsland("first");
+        Island second = teamIsland("second");
+        inventoryOnlyWithIslands(first);
+        try (MockedStatic<Util> utilities = Mockito.mockStatic(Util.class)) {
+            utilities.when(() -> Util.getWorld(world)).thenReturn(world);
+            // Leave the world with one island, get another, and arrive on the new one
+            s.storeInventory(player, world);
+            setIslands(first, second);
+            assertItemsBelongTo(first, second);
+        }
+    }
+
+    @Test
+    void testInventoryStaysWithRecordedIslandWhenJoiningOlderIsland() {
+        Island own = teamIsland("own");
+        Island olderTeam = teamIsland("older-team");
+        inventoryOnlyWithIslands(own);
+        try (MockedStatic<Util> utilities = Mockito.mockStatic(Util.class)) {
+            utilities.when(() -> Util.getWorld(world)).thenReturn(world);
+            s.storeInventory(player, world);
+            setIslands(olderTeam, own);
+            assertItemsBelongTo(own, olderTeam);
+        }
+    }
+
+    @Test
+    void testInventoryWithNoRecordGoesToOldestIsland() {
+        Island first = teamIsland("first");
+        Island second = teamIsland("second");
+        inventoryOnlyWithIslands();
+        try (MockedStatic<Util> utilities = Mockito.mockStatic(Util.class)) {
+            utilities.when(() -> Util.getWorld(world)).thenReturn(world);
+            s.storeInventory(player, world);
+            setIslands(first, second);
+            assertItemsBelongTo(first, second);
+        }
+    }
+
+    @Test
+    void testInventoryGoesToOldestIslandWhenRecordedIslandIsGone() {
+        Island gone = teamIsland("gone");
+        Island first = teamIsland("first");
+        Island second = teamIsland("second");
+        inventoryOnlyWithIslands(gone);
+        try (MockedStatic<Util> utilities = Mockito.mockStatic(Util.class)) {
+            utilities.when(() -> Util.getWorld(world)).thenReturn(world);
+            s.storeInventory(player, world);
+            setIslands(first, second);
+            assertItemsBelongTo(first, second);
+        }
+    }
 }

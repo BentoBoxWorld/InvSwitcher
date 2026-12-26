@@ -68,6 +68,14 @@ public class InventoryStorage implements DataObject {
     private String lastKey;
 
     /**
+     * Map of world key to the unique id of the island its data belongs to. While a player has
+     * one island, their data is stored under the world key. This records whose it is, so that it
+     * goes to the right island if they get another.
+     */
+    @Expose
+    private Map<String, String> worldKeyIslands = new HashMap<>();
+
+    /**
      * Whether this player's pre-existing balance has already been imported from the
      * previous economy provider. Prevents the one-time import from running twice.
      */
@@ -319,6 +327,28 @@ public class InventoryStorage implements DataObject {
     }
 
     /**
+     * Gets the island that the data stored under a world key belongs to.
+     * @param worldKey world-only key
+     * @return the island's unique id, or null if it was not recorded
+     */
+    public String getWorldKeyIsland(String worldKey) {
+        return worldKeyIslands == null ? null : worldKeyIslands.get(worldKey);
+    }
+
+    /**
+     * Records the island that the data stored under a world key belongs to.
+     * @param worldKey world-only key
+     * @param islandId the island's unique id
+     */
+    public void setWorldKeyIsland(String worldKey, String islandId) {
+        // Null in records saved before this field existed
+        if (worldKeyIslands == null) {
+            worldKeyIslands = new HashMap<>();
+        }
+        worldKeyIslands.put(worldKey, islandId);
+    }
+
+    /**
      * @return whether this player's balance has already been imported
      */
     public boolean isImported() {
@@ -540,42 +570,55 @@ public class InventoryStorage implements DataObject {
     }
 
     /**
-     * Moves data from a world key to an island key, but only for the options that are switched
-     * per-island. Everything else is read from the world key, so it has to stay there. Moving
-     * rather than copying means that other islands cannot claim a duplicate.
-     * @param worldKey world-only key
-     * @param islandKey island-specific key
+     * Moves data between a world key and an island key, in either direction, but only for the
+     * options that are switched per-island. Everything else is read from the world key, so it has
+     * to stay there. Moving rather than copying means that other islands cannot claim a duplicate.
+     * @param from key to move from
+     * @param to key to move to
      * @param settings settings that apply in the world
      */
-    public void moveWorldDataToIsland(String worldKey, String islandKey, Settings settings) {
+    public void moveIslandData(String from, String to, Settings settings) {
         if (settings.isIslandsInventory()) {
-            move(inventory, worldKey, islandKey);
+            move(inventory, from, to);
         }
         if (settings.isIslandsHealth()) {
-            move(health, worldKey, islandKey);
+            move(health, from, to);
         }
         if (settings.isIslandsFood()) {
-            move(food, worldKey, islandKey);
+            move(food, from, to);
         }
         if (settings.isIslandsExperience()) {
-            move(exp, worldKey, islandKey);
+            move(exp, from, to);
         }
         if (settings.isIslandsGamemode()) {
-            move(gameMode, worldKey, islandKey);
+            move(gameMode, from, to);
         }
         if (settings.isIslandsAdvancements()) {
-            move(advancements, worldKey, islandKey);
+            move(advancements, from, to);
         }
         if (settings.isIslandsEnderChest()) {
-            move(enderChest, worldKey, islandKey);
+            move(enderChest, from, to);
         }
         if (settings.isIslandsStatistics()) {
-            moveStats(worldKey, islandKey);
+            moveStats(from, to);
         }
-        // Never overwrite a balance the island already has
-        if (settings.isIslandsMoney() && !hasMoney(islandKey)) {
-            move(money, worldKey, islandKey);
+        // Never overwrite an existing balance
+        if (settings.isIslandsMoney() && !hasMoney(to)) {
+            move(money, from, to);
         }
+    }
+
+    /**
+     * Checks if there are any items stored under a key, in the inventory or the ender chest.
+     * @param key storage key
+     * @return true if there is at least one item
+     */
+    public boolean hasItems(String key) {
+        return hasItems(inventory, key) || hasItems(enderChest, key);
+    }
+
+    private static boolean hasItems(Map<String, List<ItemStack>> map, String key) {
+        return map != null && map.containsKey(key) && map.get(key).stream().anyMatch(i -> i != null && !i.isEmpty());
     }
 
     private void moveStats(String from, String to) {
