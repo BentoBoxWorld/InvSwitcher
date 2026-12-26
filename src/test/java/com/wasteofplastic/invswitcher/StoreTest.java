@@ -1,6 +1,7 @@
 package com.wasteofplastic.invswitcher;
 
 import com.google.common.collect.ImmutableSet;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -48,6 +49,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -553,7 +555,7 @@ class StoreTest {
     }
 
     /**
-     * Test upgradeWorldKeyToIsland clears world data and updates currentKey.
+     * Test upgradeWorldKeyToIsland moves world data and updates currentKey.
      */
     @Test
     void testUpgradeWorldKeyToIsland() {
@@ -1085,4 +1087,184 @@ class StoreTest {
         verify(db, never()).saveObject(any(InventoryStorage.class));
     }
 
+    // --- Key migration must move data, not wipe it ---
+
+    /** Asserts that the last inventory given to the player is the one that was stored. */
+    private void assertStoredItemsLoaded() {
+        ArgumentCaptor<ItemStack[]> captor = ArgumentCaptor.forClass(ItemStack[].class);
+        verify(player.getInventory(), atLeastOnce()).setContents(captor.capture());
+        assertArrayEquals(player.getInventory().getContents(), captor.getValue());
+    }
+
+    private Island teamIsland(String id) {
+        Island island = mock(Island.class);
+        when(island.getMemberSet()).thenReturn(ImmutableSet.of(playerUUID));
+        when(island.getUniqueId()).thenReturn(id);
+        return island;
+    }
+
+    @Test
+    void testMigrationFromOldWorldKeyKeepsData() {
+        sets.setStatistics(false);
+        sets.setAdvancements(false);
+        sets.setEnderChest(false);
+        when(player.getFoodLevel()).thenReturn(7);
+        World oldWorld = mock(World.class);
+        when(oldWorld.getName()).thenReturn("overworld");
+        bentoboxWorlds.add(oldWorld);
+        s.storeInventory(player, oldWorld);
+        bentoboxWorlds.remove(oldWorld);
+
+        World otherWorld = mock(World.class);
+        when(otherWorld.getName()).thenReturn("em_adventurers_guild");
+        s.getInventory(player, otherWorld);
+
+        assertStoredItemsLoaded();
+        verify(player).setFoodLevel(7);
+        InventoryStorage storage = s.getStorageObject(playerUUID);
+        assertTrue(storage.isInventory(Store.DEFAULT_WORLD_KEY));
+        assertFalse(storage.isInventory("overworld"));
+    }
+
+    @Test
+    void testMigrationToIslandKeyKeepsData() {
+        sets.setStatistics(false);
+        sets.setAdvancements(false);
+        sets.setEnderChest(false);
+        when(player.getFoodLevel()).thenReturn(7);
+        s.storeInventory(player, world);
+        InventoryStorage storage = s.getStorageObject(playerUUID);
+        storage.setMoney("world", 250D);
+
+        sets.setIslandsActive(true);
+        when(islandsManager.getNumberOfConcurrentIslands(playerUUID, world)).thenReturn(2);
+        try (MockedStatic<Util> utilities = Mockito.mockStatic(Util.class)) {
+            utilities.when(() -> Util.getWorld(world)).thenReturn(world);
+            s.getInventory(player, world, teamIsland("one"));
+
+            assertStoredItemsLoaded();
+            // Food and money are not per-island by default, so they stay with the world
+            verify(player).setFoodLevel(7);
+            assertEquals(250D, storage.getMoney("world"));
+            // The inventory moved, so a second island cannot claim a duplicate
+            assertTrue(storage.isInventory("world/one"));
+            assertFalse(storage.isInventory("world"));
+            s.getInventory(player, world, teamIsland("two"));
+            verify(player.getInventory()).setContents(new ItemStack[0]);
+        }
+    }
+
+    @Test
+    void testUpgradeWorldKeyToIslandKeepsWorldMoney() {
+        s.isWorldStored(player, world); // put the player in the cache
+        InventoryStorage storage = s.getStorageObject(playerUUID);
+        storage.setMoney("world", 250D);
+        s.upgradeWorldKeyToIsland(player, world, teamIsland("one"));
+        assertEquals(250D, s.getStorageObject(playerUUID).getMoney("world"));
+    }
+
+    @Test
+    void testUpgradeWorldKeyToIslandMovesIslandMoney() {
+        sets.setIslandsMoney(true);
+        s.isWorldStored(player, world); // put the player in the cache
+        InventoryStorage storage = s.getStorageObject(playerUUID);
+        storage.setMoney("world", 250D);
+        s.upgradeWorldKeyToIsland(player, world, teamIsland("one"));
+        assertEquals(250D, storage.getMoney("world/one"));
+        assertFalse(storage.hasMoney("world"));
+    }
+
+    @Test
+    void testUpgradeWorldKeyToIslandDoesNotOverwriteIslandMoney() {
+        sets.setIslandsMoney(true);
+        s.isWorldStored(player, world); // put the player in the cache
+        InventoryStorage storage = s.getStorageObject(playerUUID);
+        storage.setMoney("world", 250D);
+        storage.setMoney("world/one", 900D);
+        s.upgradeWorldKeyToIsland(player, world, teamIsland("one"));
+        assertEquals(900D, storage.getMoney("world/one"));
+        assertEquals(250D, storage.getMoney("world"));
+    }
+
+    // --- World data belongs to the island the player had, not the first one they enter ---
+
+    /** Only switch inventories, and set the islands the player has, oldest first. */
+    private void inventoryOnlyWithIslands(Island... islands) {
+        sets.setIslandsActive(true);
+        sets.setStatistics(false);
+        sets.setAdvancements(false);
+        sets.setEnderChest(false);
+        setIslands(islands);
+    }
+
+    private void setIslands(Island... islands) {
+        when(islandsManager.getIslands(world, playerUUID)).thenReturn(List.of(islands));
+        when(islandsManager.getNumberOfConcurrentIslands(playerUUID, world)).thenReturn(islands.length);
+    }
+
+    /** Asserts that the stored items were loaded on one island, and nothing on the other. */
+    private void assertItemsBelongTo(Island owner, Island other) {
+        s.getInventory(player, world, other);
+        verify(player.getInventory()).setContents(new ItemStack[0]);
+        s.getInventory(player, world, owner);
+        assertStoredItemsLoaded();
+        InventoryStorage storage = s.getStorageObject(playerUUID);
+        assertTrue(storage.isInventory("world/" + owner.getUniqueId()));
+        assertFalse(storage.isInventory("world/" + other.getUniqueId()));
+        assertFalse(storage.isInventory("world"));
+    }
+
+    @Test
+    void testNewIslandDoesNotGetFirstIslandsInventory() {
+        Island first = teamIsland("first");
+        Island second = teamIsland("second");
+        inventoryOnlyWithIslands(first);
+        try (MockedStatic<Util> utilities = Mockito.mockStatic(Util.class)) {
+            utilities.when(() -> Util.getWorld(world)).thenReturn(world);
+            // Leave the world with one island, get another, and arrive on the new one
+            s.storeInventory(player, world);
+            setIslands(first, second);
+            assertItemsBelongTo(first, second);
+        }
+    }
+
+    @Test
+    void testInventoryStaysWithRecordedIslandWhenJoiningOlderIsland() {
+        Island own = teamIsland("own");
+        Island olderTeam = teamIsland("older-team");
+        inventoryOnlyWithIslands(own);
+        try (MockedStatic<Util> utilities = Mockito.mockStatic(Util.class)) {
+            utilities.when(() -> Util.getWorld(world)).thenReturn(world);
+            s.storeInventory(player, world);
+            setIslands(olderTeam, own);
+            assertItemsBelongTo(own, olderTeam);
+        }
+    }
+
+    @Test
+    void testInventoryWithNoRecordGoesToOldestIsland() {
+        Island first = teamIsland("first");
+        Island second = teamIsland("second");
+        inventoryOnlyWithIslands();
+        try (MockedStatic<Util> utilities = Mockito.mockStatic(Util.class)) {
+            utilities.when(() -> Util.getWorld(world)).thenReturn(world);
+            s.storeInventory(player, world);
+            setIslands(first, second);
+            assertItemsBelongTo(first, second);
+        }
+    }
+
+    @Test
+    void testInventoryGoesToOldestIslandWhenRecordedIslandIsGone() {
+        Island gone = teamIsland("gone");
+        Island first = teamIsland("first");
+        Island second = teamIsland("second");
+        inventoryOnlyWithIslands(gone);
+        try (MockedStatic<Util> utilities = Mockito.mockStatic(Util.class)) {
+            utilities.when(() -> Util.getWorld(world)).thenReturn(world);
+            s.storeInventory(player, world);
+            setIslands(first, second);
+            assertItemsBelongTo(first, second);
+        }
+    }
 }

@@ -16,6 +16,8 @@ import org.bukkit.inventory.ItemStack;
 
 import com.google.gson.annotations.Expose;
 
+import com.wasteofplastic.invswitcher.Settings;
+
 import world.bentobox.bentobox.database.objects.DataObject;
 import world.bentobox.bentobox.database.objects.Table;
 
@@ -64,6 +66,14 @@ public class InventoryStorage implements DataObject {
      */
     @Expose
     private String lastKey;
+
+    /**
+     * Map of world key to the unique id of the island its data belongs to. While a player has
+     * one island, their data is stored under the world key. This records whose it is, so that it
+     * goes to the right island if they get another.
+     */
+    @Expose
+    private Map<String, String> worldKeyIslands = new HashMap<>();
 
     /**
      * Whether this player's pre-existing balance has already been imported from the
@@ -317,6 +327,28 @@ public class InventoryStorage implements DataObject {
     }
 
     /**
+     * Gets the island that the data stored under a world key belongs to.
+     * @param worldKey world-only key
+     * @return the island's unique id, or null if it was not recorded
+     */
+    public String getWorldKeyIsland(String worldKey) {
+        return worldKeyIslands == null ? null : worldKeyIslands.get(worldKey);
+    }
+
+    /**
+     * Records the island that the data stored under a world key belongs to.
+     * @param worldKey world-only key
+     * @param islandId the island's unique id
+     */
+    public void setWorldKeyIsland(String worldKey, String islandId) {
+        // Null in records saved before this field existed
+        if (worldKeyIslands == null) {
+            worldKeyIslands = new HashMap<>();
+        }
+        worldKeyIslands.put(worldKey, islandId);
+    }
+
+    /**
      * @return whether this player's balance has already been imported
      */
     public boolean isImported() {
@@ -520,23 +552,87 @@ public class InventoryStorage implements DataObject {
     }
 
     /**
-     * Clears all data for a specific world key. Used during migration from world-only
-     * keys to island-specific keys to prevent data duplication.
-     * @param worldName the world name key to clear
+     * Moves all switchable data from one key to another, replacing anything already there.
+     * Money is left where it is because it is only ever stored for managed worlds.
+     * @param from key to move data from
+     * @param to key to move data to
      */
-    public void clearWorldData(String worldName) {
-        this.inventory.remove(worldName);
-        this.health.remove(worldName);
-        this.food.remove(worldName);
-        this.exp.remove(worldName);
-        this.location.remove(worldName);
-        this.gameMode.remove(worldName);
-        this.advancements.remove(worldName);
-        this.enderChest.remove(worldName);
-        if (this.money != null) {
-            this.money.remove(worldName);
+    public void moveWorldData(String from, String to) {
+        move(inventory, from, to);
+        move(health, from, to);
+        move(food, from, to);
+        move(exp, from, to);
+        move(location, from, to);
+        move(gameMode, from, to);
+        move(advancements, from, to);
+        move(enderChest, from, to);
+        moveStats(from, to);
+    }
+
+    /**
+     * Moves data between a world key and an island key, in either direction, but only for the
+     * options that are switched per-island. Everything else is read from the world key, so it has
+     * to stay there. Moving rather than copying means that other islands cannot claim a duplicate.
+     * @param from key to move from
+     * @param to key to move to
+     * @param settings settings that apply in the world
+     */
+    public void moveIslandData(String from, String to, Settings settings) {
+        if (settings.isIslandsInventory()) {
+            move(inventory, from, to);
         }
-        clearStats(worldName);
+        if (settings.isIslandsHealth()) {
+            move(health, from, to);
+        }
+        if (settings.isIslandsFood()) {
+            move(food, from, to);
+        }
+        if (settings.isIslandsExperience()) {
+            move(exp, from, to);
+        }
+        if (settings.isIslandsGamemode()) {
+            move(gameMode, from, to);
+        }
+        if (settings.isIslandsAdvancements()) {
+            move(advancements, from, to);
+        }
+        if (settings.isIslandsEnderChest()) {
+            move(enderChest, from, to);
+        }
+        if (settings.isIslandsStatistics()) {
+            moveStats(from, to);
+        }
+        // Never overwrite an existing balance
+        if (settings.isIslandsMoney() && !hasMoney(to)) {
+            move(money, from, to);
+        }
+    }
+
+    /**
+     * Checks if there are any items stored under a key, in the inventory or the ender chest.
+     * @param key storage key
+     * @return true if there is at least one item
+     */
+    public boolean hasItems(String key) {
+        return hasItems(inventory, key) || hasItems(enderChest, key);
+    }
+
+    private static boolean hasItems(Map<String, List<ItemStack>> map, String key) {
+        return map != null && map.containsKey(key) && map.get(key).stream().anyMatch(i -> i != null && !i.isEmpty());
+    }
+
+    private void moveStats(String from, String to) {
+        move(untypedStats, from, to);
+        move(blockStats, from, to);
+        move(itemStats, from, to);
+        move(entityStats, from, to);
+    }
+
+    private static <T> void move(Map<String, T> map, String from, String to) {
+        // Maps can be null in records saved before the field existed
+        if (map != null && map.containsKey(from)) {
+            map.put(to, map.remove(from));
+        }
     }
 
 }

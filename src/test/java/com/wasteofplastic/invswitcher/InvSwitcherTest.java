@@ -1,5 +1,7 @@
 package com.wasteofplastic.invswitcher;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -45,6 +47,7 @@ import org.mockito.quality.Strictness;
 import com.wasteofplastic.invswitcher.listeners.PlayerListener;
 
 import world.bentobox.bentobox.BentoBox;
+import world.bentobox.bentobox.hooks.VaultHook;
 import world.bentobox.bentobox.Settings;
 import world.bentobox.bentobox.api.addons.Addon.State;
 import world.bentobox.bentobox.api.addons.AddonDescription;
@@ -110,7 +113,7 @@ class InvSwitcherTest {
         when(plugin.getLogger()).thenReturn(Logger.getAnonymousLogger());
 
         // The database type has to be created one line before the thenReturn() to work!
-        DatabaseType value = DatabaseType.YAML;
+        DatabaseType value = DatabaseType.JSON;
         when(plugin.getSettings()).thenReturn(pluginSettings);
         when(pluginSettings.getDatabaseType()).thenReturn(value);
 
@@ -162,9 +165,13 @@ class InvSwitcherTest {
      */
     @Test
     void testOnEnable() {
+        addon.onLoad();
+        addon.setState(State.ENABLED);
         addon.onEnable();
-        verify(plugin).logError("[InvSwitcher] This addon is incompatible with YAML database. Please use another type, like JSON.");
-        assertEquals(State.DISABLED, addon.getState());
+        verify(plugin, never()).logError(anyString());
+        assertEquals(State.ENABLED, addon.getState());
+        // Money is off by default, so no economy is registered
+        assertNull(addon.getEconomy());
     }
 
     /**
@@ -225,6 +232,34 @@ class InvSwitcherTest {
         verify(plugin).logWarning("[InvSwitcher] Did not hook into any worlds - disabling addon!");
         assertEquals(State.DISABLED, addon.getState());
         verify(plugin, never()).log("Hooking into the following worlds:");
+    }
+
+    /**
+     * If no worlds are hooked there is no store, so the economy must not stay registered.
+     */
+    @Test
+    void testAllLoadedNoWorldsUnregistersEconomy() {
+        when(pluginSettings.getDatabaseType()).thenReturn(DatabaseType.JSON);
+        VaultHook hook = mock(VaultHook.class);
+        when(plugin.getVault()).thenReturn(java.util.Optional.of(hook));
+        MockBukkit.createMockPlugin("Vault");
+        addon = Mockito.spy(addon);
+        addon.onLoad();
+        // Use separate settings because the loaded ones are saved to disk in the background and
+        // would leak into other tests
+        com.wasteofplastic.invswitcher.Settings moneySettings = new com.wasteofplastic.invswitcher.Settings();
+        moneySettings.setMoney(true);
+        moneySettings.setWorlds(Collections.emptySet());
+        when(addon.getSettings()).thenReturn(moneySettings);
+        addon.onEnable();
+        assertNotNull(addon.getEconomy());
+        assertTrue(Bukkit.getServicesManager().isProvidedFor(net.milkbowl.vault.economy.Economy.class));
+
+        addon.allLoaded();
+
+        assertNull(addon.getEconomy());
+        assertFalse(Bukkit.getServicesManager().isProvidedFor(net.milkbowl.vault.economy.Economy.class));
+        verify(hook, times(2)).hook();
     }
 
     private world.bentobox.bentobox.api.addons.GameModeAddon requestingGameMode(World gmWorld) {
