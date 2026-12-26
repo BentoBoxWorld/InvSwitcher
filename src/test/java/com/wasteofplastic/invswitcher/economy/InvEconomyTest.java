@@ -304,4 +304,20 @@ class InvEconomyTest {
         economy.depositPlayer(player, 5.0);
         verify(delegate).depositPlayer(player, 5.0);
     }
+
+    /**
+     * The provider is registered before the store exists. With no delegate to route to, calls
+     * must fail cleanly rather than throw.
+     */
+    @Test
+    void testStoreNotReadyFailsCleanly() {
+        when(addon.getStore()).thenReturn(null);
+        InvEconomy standalone = new InvEconomy(addon, null);
+        assertEquals(0D, standalone.getBalance(player));
+        assertEquals(0D, standalone.getBalance(player, "world"));
+        assertEquals(ResponseType.FAILURE, standalone.depositPlayer(player, 5D).type);
+        assertEquals(ResponseType.FAILURE, standalone.withdrawPlayer(player, 5D).type);
+        assertEquals(ResponseType.FAILURE, standalone.setBalance(player, 5D).type);
+        assertEquals(ResponseType.FAILURE, standalone.depositPlayer(player, -5D).type);
+    }
 }

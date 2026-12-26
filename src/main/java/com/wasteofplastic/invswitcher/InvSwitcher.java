@@ -73,6 +73,8 @@ public class InvSwitcher extends Addon {
         loadRequests();
         if (worlds.isEmpty()) {
             logWarning("Did not hook into any worlds - disabling addon!");
+            // Without a store our economy cannot work, so hand Vault back to the previous provider
+            unregisterEconomyProvider();
             this.setState(State.DISABLED);
             return;
         }
@@ -175,17 +177,22 @@ public class InvSwitcher extends Addon {
     @Override
     public void onDisable() {
         // Unregister our economy so a reload does not stack providers
-        if (economy != null) {
-            Bukkit.getServicesManager().unregister(Economy.class, economy);
-            economy = null;
-            // Re-point BentoBox's VaultHook at whatever economy remains (e.g. EssentialsC)
-            refreshBentoBoxVaultHook();
-        }
+        unregisterEconomyProvider();
         // save cache
         if (store != null) {
             getStore().saveOnShutdown();
         }
 
+    }
+
+    private void unregisterEconomyProvider() {
+        if (economy == null) {
+            return;
+        }
+        Bukkit.getServicesManager().unregister(Economy.class, economy);
+        economy = null;
+        // Re-point BentoBox's VaultHook at whatever economy remains (e.g. EssentialsX)
+        refreshBentoBoxVaultHook();
     }
 
     /**

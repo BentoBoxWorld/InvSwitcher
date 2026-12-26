@@ -260,56 +260,52 @@ public class Store {
 
         // Migration: non-BentoBox worlds previously stored data under individual world names.
         // Now they share DEFAULT_WORLD_KEY. Find and migrate old data on first access.
-        String islandLoadKey = islandKey;
         if (DEFAULT_WORLD_KEY.equals(islandKey) && !store.isInventory(islandKey)) {
             String oldKey = findOldNonBentoBoxKey(store);
             if (oldKey != null) {
-                islandLoadKey = oldKey;
-                store.clearWorldData(oldKey);
+                store.moveWorldData(oldKey, islandKey);
             }
         }
 
         // Backward compat: if island-specific key has no data, migrate from world-only key.
-        // This only happens once — the world-only data is cleared after migration so that
-        // other islands don't also inherit a duplicate copy.
+        // This only happens once — the data is moved, not copied, so that other islands don't
+        // also inherit a duplicate. Options that are not per-island stay under the world key.
+        Settings settings = addon.getSettings(world);
         if (islandKey.contains("/") && !store.isInventory(islandKey) && store.isInventory(worldKey)) {
-            islandLoadKey = worldKey;
-            // Clear the world-only data so it can't be claimed by another island
-            store.clearWorldData(worldKey);
+            store.moveWorldDataToIsland(worldKey, islandKey, settings);
         }
 
         // Each option uses the island key or the world key based on its island sub-setting
-        Settings settings = addon.getSettings(world);
         if (settings.isInventory()) {
-            String k = settings.isIslandsInventory() ? islandLoadKey : worldKey;
+            String k = settings.isIslandsInventory() ? islandKey : worldKey;
             player.getInventory().setContents(store.getInventory(k).toArray(new ItemStack[0]));
         }
         if (settings.isHealth()) {
-            String k = settings.isIslandsHealth() ? islandLoadKey : worldKey;
+            String k = settings.isIslandsHealth() ? islandKey : worldKey;
             setHeath(store, player, k);
         }
         if (settings.isFood()) {
-            String k = settings.isIslandsFood() ? islandLoadKey : worldKey;
+            String k = settings.isIslandsFood() ? islandKey : worldKey;
             setFood(store, player, k);
         }
         if (settings.isExperience()) {
-            String k = settings.isIslandsExperience() ? islandLoadKey : worldKey;
+            String k = settings.isIslandsExperience() ? islandKey : worldKey;
             setTotalExperience(player, store.getExp().getOrDefault(k, 0));
         }
         if (settings.isGamemode()) {
-            String k = settings.isIslandsGamemode() ? islandLoadKey : worldKey;
+            String k = settings.isIslandsGamemode() ? islandKey : worldKey;
             player.setGameMode(store.getGameMode(k));
         }
         if (settings.isAdvancements()) {
-            String k = settings.isIslandsAdvancements() ? islandLoadKey : worldKey;
+            String k = settings.isIslandsAdvancements() ? islandKey : worldKey;
             setAdvancements(store, player, k);
         }
         if (settings.isEnderChest()) {
-            String k = settings.isIslandsEnderChest() ? islandLoadKey : worldKey;
+            String k = settings.isIslandsEnderChest() ? islandKey : worldKey;
             player.getEnderChest().setContents(store.getEnderChest(k).toArray(new ItemStack[0]));
         }
         if (settings.isStatistics()) {
-            String k = settings.isIslandsStatistics() ? islandLoadKey : worldKey;
+            String k = settings.isIslandsStatistics() ? islandKey : worldKey;
             getStats(store, player, k);
         }
     }
@@ -379,8 +375,8 @@ public class Store {
 
     /**
      * Upgrade a world-only currentKey to an island-specific key when a player transitions
-     * from single-island to multi-island mode. Clears stale world-only data from the store
-     * (storeAndSave will re-save world-level types like health/food to the world key).
+     * from single-island to multi-island mode. Moves the per-island data to the island key;
+     * options that are not per-island, which may include money, stay under the world key.
      * @param player - player
      * @param world - world
      * @param oldIsland - the island the player was on (their original island)
@@ -388,10 +384,10 @@ public class Store {
     public void upgradeWorldKeyToIsland(Player player, World world, Island oldIsland) {
         InventoryStorage store = getInv(player);
         String worldKey = getOverworldName(world);
-        // Clear stale world-only data; storeAndSave will re-save world-level types
-        store.clearWorldData(worldKey);
+        String islandKey = worldKey + "/" + oldIsland.getUniqueId();
+        store.moveWorldDataToIsland(worldKey, islandKey, addon.getSettings(world));
         // Update currentKey so subsequent storeAndSave saves per-island data to the correct key
-        currentKey.put(player.getUniqueId(), worldKey + "/" + oldIsland.getUniqueId());
+        currentKey.put(player.getUniqueId(), islandKey);
     }
 
     /**
