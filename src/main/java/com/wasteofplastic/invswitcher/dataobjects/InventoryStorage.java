@@ -68,6 +68,14 @@ public class InventoryStorage implements DataObject {
     private String lastKey;
 
     /**
+     * Map of world key to the unique id of the island its data belongs to. While a player has
+     * one island, their data is stored under the world key. This records whose it is, so that it
+     * goes to the right island if they get another.
+     */
+    @Expose
+    private Map<String, String> worldKeyIslands = new HashMap<>();
+
+    /**
      * Whether this player's pre-existing balance has already been imported from the
      * previous economy provider. Prevents the one-time import from running twice.
      */
@@ -316,6 +324,28 @@ public class InventoryStorage implements DataObject {
      */
     public void setLastKey(String lastKey) {
         this.lastKey = lastKey;
+    }
+
+    /**
+     * Gets the island that the data stored under a world key belongs to.
+     * @param worldKey world-only key
+     * @return the island's unique id, or null if it was not recorded
+     */
+    public String getWorldKeyIsland(String worldKey) {
+        return worldKeyIslands == null ? null : worldKeyIslands.get(worldKey);
+    }
+
+    /**
+     * Records the island that the data stored under a world key belongs to.
+     * @param worldKey world-only key
+     * @param islandId the island's unique id
+     */
+    public void setWorldKeyIsland(String worldKey, String islandId) {
+        // Null in records saved before this field existed
+        if (worldKeyIslands == null) {
+            worldKeyIslands = new HashMap<>();
+        }
+        worldKeyIslands.put(worldKey, islandId);
     }
 
     /**

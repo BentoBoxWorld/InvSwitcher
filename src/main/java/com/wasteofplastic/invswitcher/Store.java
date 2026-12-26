@@ -267,12 +267,16 @@ public class Store {
             }
         }
 
-        // Backward compat: if island-specific key has no data, migrate from world-only key.
-        // This only happens once — the data is moved, not copied, so that other islands don't
-        // also inherit a duplicate. Options that are not per-island stay under the world key.
+        // Data stored under the world-only key is from when the player had one island. Move it to
+        // that island, which may not be the one being loaded. It is moved, not copied, so that
+        // other islands don't also inherit a duplicate. Options that are not per-island stay
+        // under the world key.
         Settings settings = addon.getSettings(world);
-        if (islandKey.contains("/") && !store.isInventory(islandKey) && store.isInventory(worldKey)) {
-            store.moveWorldDataToIsland(worldKey, islandKey, settings);
+        if (islandKey.contains("/") && store.isInventory(worldKey)) {
+            String ownerKey = getWorldDataOwnerKey(store, player, world, islandKey);
+            if (!store.isInventory(ownerKey)) {
+                store.moveWorldDataToIsland(worldKey, ownerKey, settings);
+            }
         }
 
         // Each option uses the island key or the world key based on its island sub-setting
@@ -307,6 +311,46 @@ public class Store {
         if (settings.isStatistics()) {
             String k = settings.isIslandsStatistics() ? islandKey : worldKey;
             getStats(store, player, k);
+        }
+    }
+
+    /**
+     * Works out which island the data under the world-only key belongs to: the one recorded when
+     * it was saved or, if there is no record or the player no longer has that island, their oldest.
+     * @param store - player's storage
+     * @param player - player
+     * @param world - world
+     * @param defaultKey - key to use if the player's islands are not known
+     * @return island-specific key
+     */
+    private String getWorldDataOwnerKey(InventoryStorage store, Player player, World world, String defaultKey) {
+        String worldKey = getOverworldName(world);
+        // Oldest first
+        List<String> islandIds = getIslandIds(player, world);
+        if (islandIds.isEmpty()) {
+            return defaultKey;
+        }
+        String recorded = store.getWorldKeyIsland(worldKey);
+        return worldKey + "/" + (islandIds.contains(recorded) ? recorded : islandIds.getFirst());
+    }
+
+    private List<String> getIslandIds(Player player, World world) {
+        World overworld = Util.getWorld(world);
+        if (overworld == null) {
+            // Must not stop the player from being saved
+            return Collections.emptyList();
+        }
+        return addon.getIslands().getIslands(overworld, player.getUniqueId()).stream().map(Island::getUniqueId)
+                .collect(Collectors.toList()); // not toList(), because contains(null) must be allowed
+    }
+
+    /**
+     * If the player has one island, record that the data under the world-only key belongs to it.
+     */
+    private void recordWorldDataOwner(InventoryStorage store, Player player, World world) {
+        List<String> islandIds = getIslandIds(player, world);
+        if (islandIds.size() == 1) {
+            store.setWorldKeyIsland(getOverworldName(world), islandIds.getFirst());
         }
     }
 
@@ -441,6 +485,9 @@ public class Store {
         store.setLastKey(islandKey);
         // Each option saves to the island key or the world key based on its island sub-setting
         Settings settings = addon.getSettings(world);
+        if (settings.isIslandsActive() && islandKey.equals(worldKey) && !DEFAULT_WORLD_KEY.equals(worldKey)) {
+            recordWorldDataOwner(store, player, world);
+        }
         if (settings.isInventory()) {
             String k = settings.isIslandsInventory() ? islandKey : worldKey;
             List<ItemStack> contents = Arrays.asList(player.getInventory().getContents());
