@@ -135,26 +135,36 @@ public class PlayerListener implements Listener {
         // If currentKey is a world-only key (no "/"), the player is transitioning from
         // single-island to multi-island mode. Upgrade the key so storeInventory saves to
         // the correct island-specific key instead of the world key.
-        if (currentKeyValue != null && !currentKeyValue.contains("/")) {
-            Optional<Island> recorded = addon.getStore().getRecordedIsland(player, world);
-            Island oldIsland = addon.getIslands().getIsland(overworld, player.getUniqueId());
-            if (recorded.isPresent()) {
-                addon.getStore().upgradeWorldKeyToIsland(player, world, recorded.get());
-                if (recorded.get().getUniqueId().equals(island.getUniqueId())) {
-                    return; // They already have this island's inventory
-                }
-            } else if (oldIsland != null && !oldIsland.getUniqueId().equals(island.getUniqueId())) {
-                addon.getStore().upgradeWorldKeyToIsland(player, world, oldIsland);
-            } else {
-                // Primary island is the one being entered; find another owned island
-                addon.getIslands().getIslands(overworld, player.getUniqueId()).stream()
-                        .filter(i -> !i.getUniqueId().equals(island.getUniqueId()))
-                        .findFirst()
-                        .ifPresent(i -> addon.getStore().upgradeWorldKeyToIsland(player, world, i));
-            }
+        if (currentKeyValue != null && !currentKeyValue.contains("/")
+                && !upgradeWorldKey(player, world, overworld, island)) {
+            return;
         }
 
         switchToIsland(player, world, island);
+    }
+
+    /**
+     * Gives the data under the world-only key to the island it belongs to.
+     * @return true if that is not the island being entered, so the player has to be switched
+     */
+    private boolean upgradeWorldKey(Player player, World world, World overworld, Island island) {
+        Optional<Island> recorded = addon.getStore().getRecordedIsland(player, world);
+        Island oldIsland = addon.getIslands().getIsland(overworld, player.getUniqueId());
+        if (recorded.isPresent()) {
+            addon.getStore().upgradeWorldKeyToIsland(player, world, recorded.get());
+            // They already have the inventory of the recorded island
+            return !recorded.get().getUniqueId().equals(island.getUniqueId());
+        }
+        if (oldIsland != null && !oldIsland.getUniqueId().equals(island.getUniqueId())) {
+            addon.getStore().upgradeWorldKeyToIsland(player, world, oldIsland);
+        } else {
+            // Primary island is the one being entered; find another owned island
+            addon.getIslands().getIslands(overworld, player.getUniqueId()).stream()
+                    .filter(i -> !i.getUniqueId().equals(island.getUniqueId()))
+                    .findFirst()
+                    .ifPresent(i -> addon.getStore().upgradeWorldKeyToIsland(player, world, i));
+        }
+        return true;
     }
 
     private void switchToIsland(Player player, World world, Island island) {

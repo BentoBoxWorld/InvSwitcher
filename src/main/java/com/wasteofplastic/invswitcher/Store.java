@@ -348,7 +348,7 @@ public class Store {
             return defaultKey;
         }
         String recorded = store.getWorldKeyIsland(worldKey);
-        return worldKey + "/" + (islandIds.contains(recorded) ? recorded : islandIds.getFirst());
+        return worldKey + "/" + (recorded != null && islandIds.contains(recorded) ? recorded : islandIds.getFirst());
     }
 
     private List<String> getIslandIds(UUID uuid, World world) {
@@ -358,7 +358,7 @@ public class Store {
             return Collections.emptyList();
         }
         return addon.getIslands().getIslands(overworld, uuid).stream().map(Island::getUniqueId)
-                .collect(Collectors.toList()); // not toList(), because contains(null) must be allowed
+                .toList();
     }
 
     /**

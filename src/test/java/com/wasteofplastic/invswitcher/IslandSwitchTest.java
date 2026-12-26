@@ -40,6 +40,7 @@ import com.google.common.collect.ImmutableSet;
 import com.wasteofplastic.invswitcher.dataobjects.InventoryStorage;
 import com.wasteofplastic.invswitcher.listeners.PlayerListener;
 
+import net.kyori.adventure.text.Component;
 import world.bentobox.bentobox.api.events.island.IslandEnterEvent;
 import world.bentobox.bentobox.database.Database;
 import world.bentobox.bentobox.database.objects.Island;
@@ -166,8 +167,8 @@ class IslandSwitchTest {
     }
 
     private void relog() {
-        listener.onPlayerQuit(new PlayerQuitEvent(player, ""));
-        listener.onPlayerJoin(new PlayerJoinEvent(player, ""));
+        listener.onPlayerQuit(new PlayerQuitEvent(player, Component.empty(), PlayerQuitEvent.QuitReason.DISCONNECTED));
+        listener.onPlayerJoin(new PlayerJoinEvent(player, Component.empty()));
     }
 
     private void hold(Material material) {
@@ -250,10 +251,10 @@ class IslandSwitchTest {
         Island two = island(sky, "two");
         stoneAndDirt(one, two);
         teleport(sky, two);
-        listener.onPlayerQuit(new PlayerQuitEvent(player, ""));
+        listener.onPlayerQuit(new PlayerQuitEvent(player, Component.empty(), PlayerQuitEvent.QuitReason.DISCONNECTED));
         setIslands(sky, one);
         at(sky, one);
-        listener.onPlayerJoin(new PlayerJoinEvent(player, ""));
+        listener.onPlayerJoin(new PlayerJoinEvent(player, Component.empty()));
         assertHolding(Material.STONE);
     }
 
