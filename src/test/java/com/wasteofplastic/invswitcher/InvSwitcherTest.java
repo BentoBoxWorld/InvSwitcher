@@ -110,7 +110,7 @@ class InvSwitcherTest {
         when(plugin.getLogger()).thenReturn(Logger.getAnonymousLogger());
 
         // The database type has to be created one line before the thenReturn() to work!
-        DatabaseType value = DatabaseType.YAML;
+        DatabaseType value = DatabaseType.JSON;
         when(plugin.getSettings()).thenReturn(pluginSettings);
         when(pluginSettings.getDatabaseType()).thenReturn(value);
 
@@ -162,9 +162,13 @@ class InvSwitcherTest {
      */
     @Test
     void testOnEnable() {
+        addon.onLoad();
+        addon.setState(State.ENABLED);
         addon.onEnable();
-        verify(plugin).logError("[InvSwitcher] This addon is incompatible with YAML database. Please use another type, like JSON.");
-        assertEquals(State.DISABLED, addon.getState());
+        verify(plugin, never()).logError(anyString());
+        assertEquals(State.ENABLED, addon.getState());
+        // Money is off by default, so no economy is registered
+        assertNull(addon.getEconomy());
     }
 
     /**
